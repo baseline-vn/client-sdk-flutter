@@ -15,7 +15,7 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, visibleForTesting;
 import 'package:flutter/widgets.dart';
 
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
@@ -31,6 +31,21 @@ import '../track/local/video.dart';
 import '../track/video_track_view_registration.dart';
 import '../types/other.dart' hide ConnectionState;
 import 'video_track_renderer_common.dart';
+
+/// Runs a camera control that a gesture on the viewfinder asked for.
+///
+/// Not every capturer has the control: Android's high speed capture, used
+/// above 30 fps, has no focus point, exposure point or zoom, and the platform
+/// answers with an error. A gesture has no caller to give that error to, so it
+/// is logged here instead of reaching the app as an uncaught error.
+@visibleForTesting
+void runCameraGesture(String control, Future<void> Function() run) {
+  unawaited(
+    Future.sync(run).catchError((Object error) {
+      logger.fine('Camera $control is not available: $error');
+    }),
+  );
+}
 
 Widget buildVideoTrackRenderer({
   required VideoTrack track,
@@ -132,22 +147,24 @@ class _NativeVideoTrackRendererState extends State<_NativeVideoTrackRenderer> {
 
   void _scheduleRenderer() => _rendererFuture = _startRenderer();
 
-  void setZoom(double zoomLevel) async {
-    final videoTrack = _renderer?.srcObject!.getVideoTracks().first;
+  void setZoom(double zoomLevel) {
+    final videoTrack = _cameraTrack;
     if (videoTrack == null) return;
-    await rtc.Helper.setZoom(videoTrack, zoomLevel);
+    runCameraGesture('zoom', () => rtc.Helper.setZoom(videoTrack, zoomLevel));
   }
 
   void onViewFinderTap(TapDownDetails details, BoxConstraints constraints) {
-    final videoTrack = _renderer?.srcObject!.getVideoTracks().first;
+    final videoTrack = _cameraTrack;
     if (videoTrack == null) return;
     final point = Point<double>(
       details.localPosition.dx / constraints.maxWidth,
       details.localPosition.dy / constraints.maxHeight,
     );
-    unawaited(rtc.Helper.setFocusPoint(videoTrack, point));
-    unawaited(rtc.Helper.setExposurePoint(videoTrack, point));
+    runCameraGesture('focus', () => rtc.Helper.setFocusPoint(videoTrack, point));
+    runCameraGesture('exposure', () => rtc.Helper.setExposurePoint(videoTrack, point));
   }
+
+  rtc.MediaStreamTrack? get _cameraTrack => _renderer?.srcObject?.getVideoTracks().firstOrNull;
 
   void _releaseRenderer({required bool dispose}) {
     final renderer = _renderer;

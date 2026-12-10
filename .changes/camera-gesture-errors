@@ -1,0 +1,1 @@
+patch type="fixed" "A tap to focus or a pinch to zoom on a camera that has no such control, such as Android's high speed capture, is ignored instead of raising an uncaught PlatformException"
